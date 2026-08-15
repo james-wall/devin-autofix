@@ -22,6 +22,57 @@ situation where manual remediation stops scaling.
 
 ---
 
+## Results from a real run
+
+Against [`james-wall/superset`](https://github.com/james-wall/superset), 2026-08-15:
+
+| | |
+|---|---|
+| Pinned dependencies scanned | **277** across two manifests |
+| Packages with live advisories | **8** |
+| Issues filed (deduplicated) | **8** |
+| Dispatched for remediation | **3** (the `high` severity ones) |
+| Pull requests opened | **3** |
+| Success rate | **100%** (3/3), all self-rated `high` confidence |
+| Median dispatch → verdict | **25.9 minutes** |
+
+The three PRs:
+
+| PR | Fix | Diff |
+|---|---|---|
+| [#9](https://github.com/james-wall/superset/pull/9) | `jaraco-context` 6.0.1 → 6.1.0 (Zip Slip, CVE-2026-23949) | 1 line |
+| [#10](https://github.com/james-wall/superset/pull/10) | `mcp` 1.24.0 → 1.28.1 | 1 line |
+| [#11](https://github.com/james-wall/superset/pull/11) | `python-multipart` 0.0.29 → 0.0.31 | 1 line |
+
+Every one is a single-line change to `requirements/development.txt`, on a
+correctly-named branch, with a Conventional Commit title — and each was
+regenerated with the repo's own `uv` tooling rather than hand-edited, so the
+`# via` provenance comments stay intact. That last detail is the tell: a naive
+find-and-replace would have corrupted the lockfile's structure. Devin read the
+repo's tooling and used it.
+
+Worth noting what *didn't* happen: no PR touched CI config, none bundled
+unrelated "cleanups", and none jumped to the newest available version when a
+smaller bump cleared the advisory. Those are prompt constraints doing their job.
+
+### A bug this run caught
+
+The first pass reported all three sessions as `blocked — needs a human
+decision` while the PRs were already open. Devin had finished the work, filled
+in the structured output, and then parked the session in `blocked` awaiting
+further instruction. The classifier was reading session liveness before reading
+the verdict.
+
+That is the worst bug this system can have — it under-reports delivered value
+and sends reviewers chasing work that's already done. The fix (`app/devin.py`,
+`classify`) makes the structured verdict authoritative over `status_enum`, with
+a regression test pinned to the observed payload. It's a good argument for why
+the structured-output contract matters: because the verdict was machine-readable,
+the disagreement between "what the session state says" and "what actually
+happened" was detectable at all.
+
+---
+
 ## Architecture
 
 ```

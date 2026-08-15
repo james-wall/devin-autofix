@@ -89,6 +89,32 @@ def test_blocked_enum_surfaces_as_blocked():
     assert reason
 
 
+def test_blocked_session_with_a_verdict_is_still_a_success():
+    """Regression: observed against the live API on 2026-08-15.
+
+    Devin opened a PR, filled in the schema with outcome=fixed, then parked the
+    session in `blocked` awaiting further instruction. Reading status_enum
+    first reported delivered work as "needs a human decision".
+    """
+    status, reason = classify({
+        "status_enum": "blocked",
+        "pull_request": {"url": "https://github.com/o/r/pull/9"},
+        "structured_output": {"outcome": "fixed", "confidence": "high",
+                              "summary": "bumped jaraco-context"},
+    })
+    assert status == "succeeded"
+    assert reason is None
+
+
+def test_blocked_session_reporting_failure_is_a_failure():
+    status, reason = classify({
+        "status_enum": "blocked",
+        "structured_output": {"outcome": "failed", "summary": "could not build"},
+    })
+    assert status == "failed"
+    assert "could not build" in reason
+
+
 # --- dispatch gating -----------------------------------------------------
 
 def _issue(*labels, number=1):

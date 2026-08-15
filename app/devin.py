@@ -163,25 +163,35 @@ def classify(session: dict[str, Any]) -> tuple[str, str | None]:
     structured = session.get("structured_output") or {}
     outcome = (structured.get("outcome") or "").lower()
 
-    if status_enum in {"working", "resumed", "resume_requested", "resume_requested_frontend"}:
-        return "running", None
-    if status_enum in {"suspend_requested", "suspend_requested_frontend"}:
-        return "running", None
-    if status_enum == "blocked":
-        # Devin is waiting on a human. Surface it rather than silently stalling.
-        return "blocked", "Devin is blocked and awaiting input"
-    if status_enum == "expired":
-        return "timed_out", "Session expired before reaching a terminal outcome"
-
-    if status_enum == "finished":
-        if outcome == "fixed":
-            return "succeeded", None
-        if outcome == "no_change_needed":
+    # The verdict outranks the session's liveness state.
+    #
+    # Devin routinely finishes the work -- opens the PR, fills in the schema --
+    # and then parks the session in `blocked`, idle and awaiting further
+    # instruction. Reading `status_enum` first therefore reports a completed
+    # remediation as "needs a human decision", which is the single most
+    # damaging thing this classifier could get wrong: it under-reports real
+    # delivered value and sends reviewers chasing work that is already done.
+    # Structured output is only ever emitted once Devin has reached a verdict,
+    # so if it is present, it is authoritative.
+    if outcome:
+        if outcome in {"fixed", "no_change_needed"}:
             return "succeeded", None
         if outcome == "blocked":
             return "failed", "Devin reported it was blocked: needs a human decision"
         if outcome == "failed":
             return "failed", structured.get("summary") or "Devin reported failure"
+
+    if status_enum in {
+        "working", "resumed", "resume_requested", "resume_requested_frontend",
+        "suspend_requested", "suspend_requested_frontend",
+    }:
+        return "running", None
+    if status_enum == "blocked":
+        # Blocked with no verdict yet: genuinely waiting on a human.
+        return "blocked", "Devin is blocked and awaiting input"
+    if status_enum == "expired":
+        return "timed_out", "Session expired before reaching a terminal outcome"
+    if status_enum == "finished":
         # Finished without filling in the schema -- treat as a failure so it
         # shows up in the dashboard instead of vanishing.
         return "failed", "Session finished without returning structured output"
