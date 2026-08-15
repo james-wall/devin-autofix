@@ -150,11 +150,17 @@ def _report_outcome(gh, row, status, structured, pr_url, failure_reason) -> None
     number = row["issue_number"]
     try:
         gh.comment(number, _outcome_comment(status, structured, pr_url, failure_reason))
-        gh.remove_label(number, "devin-in-progress")
         label = {
             "succeeded": "devin-fixed",
             "blocked": "devin-blocked",
         }.get(status, "devin-failed")
+        # Clear every other outcome label, not just the in-progress one. A
+        # session can move blocked -> succeeded (Devin parks a finished session
+        # awaiting input, then we re-read its verdict), and leaving the earlier
+        # label behind puts contradictory state on the issue.
+        for stale in {"devin-in-progress", "devin-fixed", "devin-failed",
+                      "devin-blocked"} - {label}:
+            gh.remove_label(number, stale)
         gh.add_labels(number, [label])
     except GitHubError:
         log.warning("could not write outcome to issue #%s", number, exc_info=True)
