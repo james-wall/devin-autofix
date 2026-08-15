@@ -1,0 +1,31 @@
+services:
+  autofix:
+    build: .
+    image: devin-autofix:latest
+    container_name: devin-autofix
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      # Persist the state DB across restarts so metrics survive a redeploy.
+      - ./data:/app/data
+    restart: unless-stopped
+
+  # Scheduled trigger. Fires the dependency scan on a timer by calling the
+  # service's own endpoint -- same code path as the manual trigger, so there is
+  # only one implementation to reason about.
+  scheduler:
+    image: alpine:3.20
+    container_name: devin-autofix-scheduler
+    depends_on:
+      - autofix
+    environment:
+      SCAN_INTERVAL_SECONDS: "${SCAN_INTERVAL_SECONDS:-21600}"
+    command: >
+      sh -c "apk add --no-cache curl >/dev/null &&
+             while true; do
+               sleep \"$$SCAN_INTERVAL_SECONDS\";
+               echo \"[scheduler] triggering scan at $$(date -Iseconds)\";
+               curl -fsS -X POST http://autofix:8000/api/scan || echo '[scheduler] scan trigger failed';
+             done"
+    restart: unless-stopped
